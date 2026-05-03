@@ -49,6 +49,8 @@ class TcpOption : public Object
         SACKPERMITTED = 4, //!< SACKPERMITTED
         SACK = 5,          //!< SACK
         TS = 8,            //!< TS
+		ACCECN0 = 172,     //!< AccECN order 0
+		ACCECN1 = 174,     //!< AccECN order 1
         UNKNOWN = 255      //!< not a standardized value; for unknown recv'd options
     };
 

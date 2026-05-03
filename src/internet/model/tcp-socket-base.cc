@@ -198,7 +198,11 @@ TcpSocketBase::GetTypeId()
                                           TcpSocketState::On,
                                           "On",
                                           TcpSocketState::AcceptOnly,
-                                          "AcceptOnly"))
+                                          "AcceptOnly",
+                                          TcpSocketState::AccEcnOn,
+                                          "AccEcnOn",
+                                          TcpSocketState::AccEcnAcceptOnly,
+                                          "AccEcnAcceptOnly"))
             .AddAttribute("UseAbe",
                           "Parameter to set ABE functionality",
                           BooleanValue(false),
@@ -1131,8 +1135,13 @@ TcpSocketBase::DoConnect()
     if (m_state == CLOSED || m_state == LISTEN || m_state == SYN_SENT || m_state == LAST_ACK ||
         m_state == CLOSE_WAIT)
     { // send a SYN packet and change state into SYN_SENT
+        // send a SYN packet with ECE, CWR and AE flags set if sender is Accurate ECN capable
+        if (m_tcb->m_useEcn == TcpSocketState::AccEcnOn)
+        {
+            SendEmptyPacket(TcpHeader::SYN | TcpHeader::ECE | TcpHeader::CWR | TcpHeader::AE);
+        }
         // send a SYN packet with ECE and CWR flags set if sender is ECN capable
-        if (m_tcb->m_useEcn == TcpSocketState::On)
+        else if (m_tcb->m_useEcn == TcpSocketState::On)
         {
             SendEmptyPacket(TcpHeader::SYN | TcpHeader::ECE | TcpHeader::CWR);
         }
@@ -1654,6 +1663,9 @@ TcpSocketBase::IsTcpOptionEnabled(uint8_t kind) const
     case TcpOption::SACKPERMITTED:
     case TcpOption::SACK:
         return m_sackEnabled;
+    case TcpOption::ACCECN0:
+    case TcpOption::ACCECN1:
+        return m_tcb->m_useEcn >= TcpSocketState::AccEcnOn;
     default:
         break;
     }
@@ -2404,7 +2416,15 @@ TcpSocketBase::ProcessSynSent(Ptr<Packet> packet, const TcpHeader& tcpHeader)
          * the traffic is ECN capable and sender has sent ECN SYN packet
          */
 
-        if (m_tcb->m_useEcn != TcpSocketState::Off &&
+        if (m_tcb->m_useEcn >= TcpSocketState::AccEcnOn &&
+            (tcpflags & (TcpHeader::CWR | TcpHeader::ECE | TcpHeader::AE)) == (TcpHeader::CWR | TcpHeader::ECE | TcpHeader::AE))
+        {
+            NS_LOG_INFO("Received AccECN SYN packet");
+            SendEmptyPacket(TcpHeader::SYN | TcpHeader::ACK | TcpHeader::CWR);
+            NS_LOG_DEBUG(TcpSocketState::EcnStateName[m_tcb->m_ecnState] << " -> ECN_IDLE");
+            m_tcb->m_ecnState = TcpSocketState::ECN_IDLE;
+        }
+        else if (m_tcb->m_useEcn != TcpSocketState::Off &&
             (tcpflags & (TcpHeader::CWR | TcpHeader::ECE)) == (TcpHeader::CWR | TcpHeader::ECE))
         {
             NS_LOG_INFO("Received ECN SYN packet");
@@ -2437,7 +2457,14 @@ TcpSocketBase::ProcessSynSent(Ptr<Packet> packet, const TcpHeader& tcpHeader)
         /* Check if we received an ECN SYN-ACK packet. Change the ECN state of sender to ECN_IDLE if
          * receiver has sent an ECN SYN-ACK packet and the  traffic is ECN Capable
          */
-        if (m_tcb->m_useEcn != TcpSocketState::Off &&
+        if (m_tcb->m_useEcn >= TcpSocketState::AccEcnOn &&
+            (tcpflags & (TcpHeader::CWR | TcpHeader::ECE)) == (TcpHeader::CWR))
+        {
+            NS_LOG_INFO("Received AccECN SYN-ACK packet.");
+            NS_LOG_DEBUG(TcpSocketState::EcnStateName[m_tcb->m_ecnState] << " -> ECN_IDLE");
+            m_tcb->m_ecnState = TcpSocketState::ECN_IDLE;
+        }
+        else if (m_tcb->m_useEcn != TcpSocketState::Off &&
             (tcpflags & (TcpHeader::CWR | TcpHeader::ECE)) == (TcpHeader::ECE))
         {
             NS_LOG_INFO("Received ECN SYN-ACK packet.");
@@ -2523,7 +2550,16 @@ TcpSocketBase::ProcessSynRcvd(Ptr<Packet> packet,
         /* Check if we received an ECN SYN packet. Change the ECN state of receiver to ECN_IDLE if
          * sender has sent an ECN SYN packet and the  traffic is ECN Capable
          */
-        if (m_tcb->m_useEcn != TcpSocketState::Off &&
+        if (m_tcb->m_useEcn >= TcpSocketState::AccEcnOn &&
+            (tcpHeader.GetFlags() & (TcpHeader::CWR | TcpHeader::ECE | TcpHeader::AE)) ==
+                (TcpHeader::CWR | TcpHeader::ECE | TcpHeader::AE))
+        {
+            NS_LOG_INFO("Received AccECN SYN packet");
+            SendEmptyPacket(TcpHeader::SYN | TcpHeader::ACK | TcpHeader::CWR);
+            NS_LOG_DEBUG(TcpSocketState::EcnStateName[m_tcb->m_ecnState] << " -> ECN_IDLE");
+            m_tcb->m_ecnState = TcpSocketState::ECN_IDLE;
+        }
+        else if (m_tcb->m_useEcn != TcpSocketState::Off &&
             (tcpHeader.GetFlags() & (TcpHeader::CWR | TcpHeader::ECE)) ==
                 (TcpHeader::CWR | TcpHeader::ECE))
         {
@@ -2838,7 +2874,7 @@ TcpSocketBase::Destroy6()
 
 /* Send an empty packet with specified TCP flags */
 void
-TcpSocketBase::SendEmptyPacket(uint8_t flags)
+TcpSocketBase::SendEmptyPacket(uint16_t flags)
 {
     NS_LOG_FUNCTION(this << static_cast<uint32_t>(flags));
 
@@ -3132,7 +3168,14 @@ TcpSocketBase::CompleteFork(Ptr<Packet> p [[maybe_unused]],
     /* Check if we received an ECN SYN packet. Change the ECN state of receiver to ECN_IDLE if
      * sender has sent an ECN SYN packet and the traffic is ECN Capable
      */
-    if (m_tcb->m_useEcn != TcpSocketState::Off &&
+    if (m_tcb->m_useEcn >= TcpSocketState::AccEcnOn &&
+        (h.GetFlags() & (TcpHeader::CWR | TcpHeader::ECE | TcpHeader::AE)) == (TcpHeader::CWR | TcpHeader::ECE | TcpHeader::AE))
+    {
+        SendEmptyPacket(TcpHeader::SYN | TcpHeader::ACK | TcpHeader::CWR);
+        NS_LOG_DEBUG(TcpSocketState::EcnStateName[m_tcb->m_ecnState] << " -> ECN_IDLE");
+        m_tcb->m_ecnState = TcpSocketState::ECN_IDLE;
+    }
+    else if (m_tcb->m_useEcn != TcpSocketState::Off &&
         (h.GetFlags() & (TcpHeader::CWR | TcpHeader::ECE)) == (TcpHeader::CWR | TcpHeader::ECE))
     {
         SendEmptyPacket(TcpHeader::SYN | TcpHeader::ACK | TcpHeader::ECE);
@@ -3965,7 +4008,11 @@ TcpSocketBase::ReTxTimeout()
     if (m_state == SYN_SENT)
     {
         NS_ASSERT(m_synCount > 0);
-        if (m_tcb->m_useEcn == TcpSocketState::On)
+        if (m_tcb->m_useEcn == TcpSocketState::AccEcnOn)
+        {
+            SendEmptyPacket(TcpHeader::SYN | TcpHeader::ECE | TcpHeader::CWR | TcpHeader::AE);
+        }
+        else if (m_tcb->m_useEcn == TcpSocketState::On)
         {
             SendEmptyPacket(TcpHeader::SYN | TcpHeader::ECE | TcpHeader::CWR);
         }
@@ -4945,7 +4992,7 @@ TcpSocketBase::SetUseAbe(bool useAbe)
     if (m_tcb->m_useEcn == TcpSocketState::Off && useAbe)
     {
         NS_LOG_INFO("Enabling ECN along with ABE");
-        m_tcb->m_useEcn = TcpSocketState::On;
+        m_tcb->m_useEcn = TcpSocketState::AccEcnOn;
     }
     m_tcb->m_abeEnabled = useAbe;
 }

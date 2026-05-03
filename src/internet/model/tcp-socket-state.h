@@ -107,6 +107,8 @@ class TcpSocketState : public Object
         Off = 0,        //!< Disable
         On = 1,         //!< Enable
         AcceptOnly = 2, //!< Enable only when the peer endpoint is ECN capable
+        AccEcnOn = 3,         //!< Enable Accurate ECN
+        AccEcnAcceptOnly = 4, //!< Enable Accurate ECN only when the peer endpoint is Accurate ECN capable
     };
 
     /**

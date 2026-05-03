@@ -86,6 +86,8 @@ TcpOption::IsKindKnown(uint8_t kind)
     case SACKPERMITTED:
     case SACK:
     case TS:
+	case ACCECN0:
+	case ACCECN1:
         // Do not add UNKNOWN here
         return true;
     }
