@@ -24,9 +24,11 @@
 #include "ipv6-route.h"
 #include "ipv6-routing-protocol.h"
 #include "rtt-estimator.h"
+#include "ns3/tcp-accecn-data.h"
 #include "tcp-congestion-ops.h"
 #include "tcp-header.h"
 #include "tcp-l4-protocol.h"
+#include "tcp-option-accecn.h"
 #include "tcp-option-sack-permitted.h"
 #include "tcp-option-sack.h"
 #include "tcp-option-ts.h"
@@ -1139,6 +1141,7 @@ TcpSocketBase::DoConnect()
         if (m_tcb->m_useEcn == TcpSocketState::AccEcnOn)
         {
             SendEmptyPacket(TcpHeader::SYN | TcpHeader::ECE | TcpHeader::CWR | TcpHeader::AE);
+			accEcnData.IniReceiverCounters();
         }
         // send a SYN packet with ECE and CWR flags set if sender is ECN capable
         else if (m_tcb->m_useEcn == TcpSocketState::On)
@@ -1452,7 +1455,7 @@ TcpSocketBase::DoForwardUp(Ptr<Packet> packet, const Address& fromAddress, const
         {
             m_timestampEnabled = false;
         }
-
+		
         // Initialize cWnd and ssThresh
         m_tcb->m_cWnd = GetInitialCwnd() * GetSegSize();
         m_tcb->m_cWndInfl = m_tcb->m_cWnd;
@@ -1462,6 +1465,7 @@ TcpSocketBase::DoForwardUp(Ptr<Packet> packet, const Address& fromAddress, const
         {
             EstimateRtt(tcpHeader);
             m_highRxAckMark = tcpHeader.GetAckNumber();
+			accEcnData.IniSenderCounters();
         }
     }
     else if (tcpHeader.GetFlags() & TcpHeader::ACK)
@@ -1482,6 +1486,12 @@ TcpSocketBase::DoForwardUp(Ptr<Packet> packet, const Address& fromAddress, const
                 ProcessOptionTimestamp(tcpHeader.GetOption(TcpOption::TS),
                                        tcpHeader.GetSequenceNumber());
             }
+        }
+
+        if ((tcpHeader.HasOption(TcpOption::ACCECN0) || tcpHeader.HasOption(TcpOption::ACCECN1))
+                                                     && m_tcb->m_useEcn >= TcpSocketState::AccEcnOn)
+        {
+            ProcessOptionAccurateEcn(tcpHeader.GetOption(TcpOption::ACCECN0));  //WIP, for now accecn0 is implemented
         }
 
         EstimateRtt(tcpHeader);
@@ -1572,7 +1582,7 @@ TcpSocketBase::ProcessEstablished(Ptr<Packet> packet, const TcpHeader& tcpHeader
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH, URG, CWR and ECE are disregarded.
-    uint8_t tcpflags =
+    uint16_t tcpflags =
         tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG | TcpHeader::CWR | TcpHeader::ECE);
 
     // Different flags are different events
@@ -2354,7 +2364,7 @@ TcpSocketBase::ProcessListen(Ptr<Packet> packet,
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH, URG, CWR and ECE are disregarded.
-    uint8_t tcpflags =
+    uint16_t tcpflags =
         tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG | TcpHeader::CWR | TcpHeader::ECE);
 
     // Fork a socket if received a SYN. Do nothing otherwise.
@@ -2388,7 +2398,7 @@ TcpSocketBase::ProcessSynSent(Ptr<Packet> packet, const TcpHeader& tcpHeader)
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH and URG are disregarded.
-    uint8_t tcpflags = tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG);
+    uint16_t tcpflags = tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG);
 
     if (tcpflags == 0)
     { // Bare data, accept it and move to ESTABLISHED state. This is not a normal behaviour. Remove
@@ -2504,7 +2514,7 @@ TcpSocketBase::ProcessSynRcvd(Ptr<Packet> packet,
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH, URG, CWR and ECE are disregarded.
-    uint8_t tcpflags =
+    uint16_t tcpflags =
         tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG | TcpHeader::CWR | TcpHeader::ECE);
 
     if (tcpflags == 0 ||
@@ -2625,7 +2635,7 @@ TcpSocketBase::ProcessWait(Ptr<Packet> packet, const TcpHeader& tcpHeader)
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH, URG, CWR and ECE are disregarded.
-    uint8_t tcpflags =
+    uint16_t tcpflags =
         tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG | TcpHeader::CWR | TcpHeader::ECE);
 
     if (packet->GetSize() > 0 && !(tcpflags & TcpHeader::ACK))
@@ -2698,7 +2708,7 @@ TcpSocketBase::ProcessClosing(Ptr<Packet> packet, const TcpHeader& tcpHeader)
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH and URG are disregarded.
-    uint8_t tcpflags = tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG);
+    uint16_t tcpflags = tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG);
 
     if (tcpflags == TcpHeader::ACK)
     {
@@ -2731,7 +2741,7 @@ TcpSocketBase::ProcessLastAck(Ptr<Packet> packet, const TcpHeader& tcpHeader)
     NS_LOG_FUNCTION(this << tcpHeader);
 
     // Extract the flags. PSH and URG are disregarded.
-    uint8_t tcpflags = tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG);
+    uint16_t tcpflags = tcpHeader.GetFlags() & ~(TcpHeader::PSH | TcpHeader::URG);
 
     if (tcpflags == 0)
     {
@@ -4481,6 +4491,11 @@ TcpSocketBase::AddOptions(TcpHeader& header)
     {
         AddOptionTimestamp(header);
     }
+	
+	if (m_tcb->m_useEcn >= TcpSocketState::AccEcnOn)
+	{
+		AddOptionAccurateEcn(header);  //WIP, for now accecn0 is implemented
+	}
 }
 
 void
@@ -4663,8 +4678,43 @@ TcpSocketBase::AddOptionTimestamp(TcpHeader& header)
     option->SetEcho(m_timestampToEcho);
 
     header.AppendOption(option);
+
     NS_LOG_INFO(m_node->GetId() << " Add option TS, ts=" << option->GetTimestamp()
                                 << " echo=" << m_timestampToEcho);
+}
+
+void
+TcpSocketBase::ProcessOptionAccurateEcn(const Ptr<const TcpOption> option)
+{
+    NS_LOG_FUNCTION(this << option);
+
+    Ptr<const TcpOptionAccEcn> ae = DynamicCast<const TcpOptionAccEcn>(option);
+
+    accEcnData.m_ecnE0bS=ae->GetE0B();
+    accEcnData.m_ecnCebS=ae->GetCEB();
+    accEcnData.m_ecnE1bS=ae->GetE1B();
+
+    NS_LOG_INFO(m_node->GetId() << " Got e0b=" << ae->GetE0B()
+                                << " ceb=" << ae->GetCEB()
+                                << " e1b=" << ae->GetE1B());
+}
+
+void
+TcpSocketBase::AddOptionAccurateEcn(TcpHeader& header)
+{
+    NS_LOG_FUNCTION(this << header);
+
+    Ptr<TcpOptionAccEcn> option = CreateObject<TcpOptionAccEcn>();
+
+    option->SetE0B(accEcnData.m_ecnE0bR);
+    option->SetCEB(accEcnData.m_ecnCebR);
+    option->SetE1B(accEcnData.m_ecnE1bR);
+
+    header.AppendOption(option);
+
+    NS_LOG_INFO(m_node->GetId() << " Add option AccEcn, e0b=" << option->GetE0B()
+                                << " ceb=" << option->GetCEB()
+                                << " e1b=" << option->GetE1B());
 }
 
 void

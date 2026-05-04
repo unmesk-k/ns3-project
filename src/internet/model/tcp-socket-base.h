@@ -17,6 +17,7 @@
 #include "ns3/data-rate.h"
 #include "ns3/node.h"
 #include "ns3/sequence-number.h"
+#include "ns3/tcp-accecn-data.h"
 #include "ns3/timer.h"
 #include "ns3/traced-value.h"
 
@@ -1333,6 +1334,24 @@ class TcpSocketBase : public TcpSocket
     void AddOptionTimestamp(TcpHeader& header);
 
     /**
+     * @brief Process the accecn option from other side
+     *
+     * Get the parameters of Accurate ECN
+     *
+     * @see AccurateEcn
+     * @param option Option from the segment
+     */
+    void ProcessOptionAccurateEcn(const Ptr<const TcpOption> option);
+    /**
+     * @brief Add the accecn option to the header
+     *
+     * Set the parameters of Accurate ECN
+     *
+     * @param header TcpHeader to which add the option to
+     */
+    void AddOptionAccurateEcn(TcpHeader& header);
+
+    /**
      * @brief Performs a safe subtraction between a and b (a-b)
      *
      * Safe is used to indicate that, if b>a, the results returned is 0.
@@ -1482,6 +1501,8 @@ class TcpSocketBase : public TcpSocket
 
     // Guesses over the other connection end
     bool m_isFirstPartialAck{true}; //!< First partial ACK during RECOVERY
+	
+	TcpAccEcnData accEcnData;
 
     // The following three traces pass a packet with a TCP header
     TracedCallback<Ptr<const Packet>,

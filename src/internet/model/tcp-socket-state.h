@@ -239,7 +239,7 @@ class TcpSocketState : public Object
     /**
      * Callback to send an empty packet
      */
-    Callback<void, uint8_t> m_sendEmptyPacketCallback;
+    Callback<void, uint16_t> m_sendEmptyPacketCallback;
 };
 
 namespace TracedValueCallback
