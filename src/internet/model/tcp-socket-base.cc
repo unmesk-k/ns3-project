@@ -1275,6 +1275,22 @@ TcpSocketBase::ForwardUp(Ptr<Packet> packet,
         return;
     }
 
+	if(m_tcb->m_useEcn>=TcpSocketState::AccEcnOn){
+		switch(header.GetEcn()){
+			case Ipv4Header::ECN_CE:
+			accEcnData.m_ecnCebR+=packet->GetSize();
+			break;
+			case Ipv4Header::ECN_ECT0:
+			accEcnData.m_ecnE0bR+=packet->GetSize();
+			break;
+			case Ipv4Header::ECN_ECT1:
+			accEcnData.m_ecnE1bR+=packet->GetSize();
+			break;
+			default:
+			break;
+		}
+	}
+
     if (header.GetEcn() == Ipv4Header::ECN_CE && m_ecnCESeq < tcpHeader.GetSequenceNumber())
     {
         NS_LOG_INFO("Received CE flag is valid");
@@ -1314,6 +1330,22 @@ TcpSocketBase::ForwardUp6(Ptr<Packet> packet,
     {
         return;
     }
+
+	if(m_tcb->m_useEcn>=TcpSocketState::AccEcnOn){
+		switch(header.GetEcn()){
+			case Ipv6Header::ECN_CE:
+			accEcnData.m_ecnCebR+=packet->GetSize();
+			break;
+			case Ipv6Header::ECN_ECT0:
+			accEcnData.m_ecnE0bR+=packet->GetSize();
+			break;
+			case Ipv6Header::ECN_ECT1:
+			accEcnData.m_ecnE1bR+=packet->GetSize();
+			break;
+			default:
+			break;
+		}
+	}
 
     if (header.GetEcn() == Ipv6Header::ECN_CE && m_ecnCESeq < tcpHeader.GetSequenceNumber())
     {

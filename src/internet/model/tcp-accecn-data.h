@@ -46,8 +46,8 @@ public:
       m_useDelAckAccEcn (true), m_isIniS (false), m_isIniR (false)
   {};
 
-  void IniSenderCounters () { if(!m_isIniS) { m_isIniS = true; m_ecnCepS = 5; m_ecnE0bS = 1; m_ecnCebS = 0; m_ecnE1bS = 0;} }
-  void IniReceiverCounters () { if(!m_isIniR) { m_isIniR = true; m_ecnCepR = 5; m_ecnE0bR = 1; m_ecnCebR = 0; m_ecnE1bR = 0;} }
+  void IniSenderCounters () { if(!m_isIniS) { /*m_isIniS = true;*/ m_ecnCepS = 5; m_ecnE0bS = 1; m_ecnCebS = 0; m_ecnE1bS = 0;} }
+  void IniReceiverCounters () { if(!m_isIniR) { /*m_isIniR = true;*/ m_ecnCepR = 5; m_ecnE0bR = 1; m_ecnCebR = 0; m_ecnE1bR = 0;} }
 
   TracedValue<uint32_t>   m_ecnCepS    {0}; //!< For data sender, the number of packets marked respectively with the CE
   TracedValue<uint32_t>   m_ecnCebS    {0}; //!< For data sender, the number of TCP payload bytes in packets marked respectively with the CE
